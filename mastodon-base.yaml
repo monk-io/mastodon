@@ -1,0 +1,218 @@
+namespace: mastodon
+
+base:
+  defines: runnable
+
+  metadata:
+    name: "Mastodon application"
+    description: "Reusable Mastodon application component. Inherit this runnable and provide Postgres and Redis connections; compatible backing packages include postgresql/db or a hosted Postgres package such as Neon, and redis/redis or a compatible managed Redis service."
+    tags: "mastodon, fediverse, activitypub, social-network, component"
+
+  containers:
+    web:
+      image: ghcr.io/mastodon/mastodon
+      image-tag: <- $mastodon-image-tag
+      command: bash -lc "bundle exec rails db:prepare && bundle exec puma -C config/puma.rb"
+      paths:
+        - <- `${volume-path}/mastodon/public-system:/mastodon/public/system`
+    streaming:
+      image: ghcr.io/mastodon/mastodon-streaming
+      image-tag: <- $mastodon-image-tag
+      command: node ./streaming/index.js
+    sidekiq:
+      image: ghcr.io/mastodon/mastodon
+      image-tag: <- $mastodon-image-tag
+      command: bundle exec sidekiq
+      paths:
+        - <- `${volume-path}/mastodon/public-system:/mastodon/public/system`
+
+  services:
+    web:
+      container: web
+      port: 3000
+      protocol: tcp
+      publish: <- $publish-web
+      host-port: <- $web-host-port
+      description: "Mastodon web UI and REST API service."
+    streaming:
+      container: streaming
+      port: 4000
+      protocol: tcp
+      publish: <- $publish-streaming
+      host-port: <- $streaming-host-port
+      description: "Mastodon streaming API service."
+
+  checks:
+    readiness:
+      code: exec("web", "/bin/bash", "-lc", "curl -fsS http://localhost:3000/health")
+      period: 10
+      initialDelay: 45
+      attempts: 60
+
+  variables:
+    mastodon-image-tag:
+      type: string
+      value: "v4.6.0"
+      description: "Public Mastodon container image tag used by web, streaming, and Sidekiq containers."
+    publish-web:
+      type: bool
+      value: false
+      description: "Whether to publish the web service on the host; production stacks should keep this false and expose via ingress."
+    web-host-port:
+      type: int
+      value: 13000
+      description: "Non-privileged host port used only when publish-web is true."
+    publish-streaming:
+      type: bool
+      value: false
+      description: "Whether to publish the streaming service on the host; normally false because the web app proxies streaming clients."
+    streaming-host-port:
+      type: int
+      value: 14000
+      description: "Non-privileged host port used only when publish-streaming is true."
+    rails-env:
+      type: string
+      value: "production"
+      env: RAILS_ENV
+      description: "Rails runtime environment."
+    node-env:
+      type: string
+      value: "production"
+      env: NODE_ENV
+      description: "Node runtime environment for the streaming API."
+    local-domain:
+      type: string
+      value: "mastodon.example.com"
+      env: LOCAL_DOMAIN
+      description: "Public Mastodon domain. Set this permanently before serving real users because federation identity depends on it."
+    web-domain:
+      type: string
+      value: <- $local-domain
+      env: WEB_DOMAIN
+      description: "Optional web domain override; defaults to local-domain."
+    db-name:
+      type: string
+      value: "mastodon"
+      env: DB_NAME
+      description: "Postgres database name used by Mastodon."
+    db-user:
+      type: string
+      value: "mastodon"
+      env: DB_USER
+      description: "Postgres user used by Mastodon."
+    db-password:
+      type: string
+      value: <- secret("mastodon-postgres-password") random-uuid default
+      env: DB_PASS
+      description: "Sensitive Postgres password. Set secret mastodon-postgres-password when inheriting for persistent production deployments; the generated fallback is for ephemeral local proof only."
+    secret-key-base:
+      type: string
+      value: <- secret("mastodon-secret-key-base") random-uuid default
+      env: SECRET_KEY_BASE
+      description: "Sensitive Rails secret key base. Set secret mastodon-secret-key-base when inheriting for production."
+    otp-secret:
+      type: string
+      value: <- secret("mastodon-otp-secret") random-uuid default
+      env: OTP_SECRET
+      description: "Sensitive OTP secret. Set secret mastodon-otp-secret when inheriting for production."
+    vapid-private-key:
+      type: string
+      value: <- secret("mastodon-vapid-private-key") default("UQb5NL2kFronlYlqPdcul0iNA7Hwl0POGe0hdjauRV4")
+      env: VAPID_PRIVATE_KEY
+      description: "Sensitive VAPID private key. Set secret mastodon-vapid-private-key when inheriting for production; the fallback key is local-only."
+    vapid-public-key:
+      type: string
+      value: <- secret("mastodon-vapid-public-key") default("BNS3Z9XB4PO8mXms4OQrFO6rl_k9oyuvH61HnTD_1BexXoNmkdE2pzuvF6w741xTvWBvQ2sLGpCcoBMli8qa-wo")
+      env: VAPID_PUBLIC_KEY
+      description: "VAPID public key matching the private key. Set secret mastodon-vapid-public-key when inheriting for production; the fallback key is local-only."
+    active-record-encryption-deterministic-key:
+      type: string
+      value: <- secret("mastodon-active-record-deterministic-key") random-uuid default
+      env: ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY
+      description: "Sensitive Active Record encryption deterministic key. Set secret mastodon-active-record-deterministic-key when inheriting for production."
+    active-record-encryption-key-derivation-salt:
+      type: string
+      value: <- secret("mastodon-active-record-key-derivation-salt") random-uuid default
+      env: ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT
+      description: "Sensitive Active Record encryption key derivation salt. Set secret mastodon-active-record-key-derivation-salt when inheriting for production."
+    active-record-encryption-primary-key:
+      type: string
+      value: <- secret("mastodon-active-record-primary-key") random-uuid default
+      env: ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY
+      description: "Sensitive Active Record encryption primary key. Set secret mastodon-active-record-primary-key when inheriting for production."
+    es-enabled:
+      type: string
+      value: "false"
+      env: ES_ENABLED
+      description: "Disable Elasticsearch/OpenSearch integration for the base component."
+    s3-enabled:
+      type: string
+      value: "false"
+      env: S3_ENABLED
+      description: "Disable object storage integration for the base component; inherit and set storage variables for production media offload."
+    rails-serve-static-files:
+      type: string
+      value: "true"
+      env: RAILS_SERVE_STATIC_FILES
+      description: "Serve compiled static assets from the container."
+    bind:
+      type: string
+      value: "0.0.0.0"
+      env: BIND
+      description: "Container listen address for Puma."
+    port:
+      type: int
+      value: 3000
+      env: PORT
+      description: "Container listen port for Puma."
+    web-concurrency:
+      type: int
+      value: 1
+      env: WEB_CONCURRENCY
+      description: "Puma worker process count for modest local and single-node deployments."
+    max-threads:
+      type: int
+      value: 5
+      env: MAX_THREADS
+      description: "Maximum Puma threads per worker."
+    sidekiq-concurrency:
+      type: int
+      value: 5
+      env: SIDEKIQ_CONCURRENCY
+      description: "Sidekiq worker concurrency."
+    smtp-server:
+      type: string
+      value: ""
+      env: SMTP_SERVER
+      description: "SMTP server hostname; set when inheriting for production email delivery."
+    smtp-port:
+      type: string
+      value: "587"
+      env: SMTP_PORT
+      description: "SMTP server port."
+    smtp-login:
+      type: string
+      value: ""
+      env: SMTP_LOGIN
+      description: "SMTP login name; sensitive if it embeds credentials and should be supplied through a secret when inheriting."
+    smtp-password:
+      type: string
+      value: <- secret("mastodon-smtp-password") default("")
+      env: SMTP_PASSWORD
+      description: "Sensitive SMTP password. Set secret mastodon-smtp-password when inheriting for production email delivery."
+    smtp-from-address:
+      type: string
+      value: "notifications@mastodon.example.com"
+      env: SMTP_FROM_ADDRESS
+      description: "From address for Mastodon notification email."
+
+  permitted-secrets:
+    mastodon-postgres-password: true
+    mastodon-secret-key-base: true
+    mastodon-otp-secret: true
+    mastodon-vapid-private-key: true
+    mastodon-vapid-public-key: true
+    mastodon-active-record-deterministic-key: true
+    mastodon-active-record-key-derivation-salt: true
+    mastodon-active-record-primary-key: true
+    mastodon-smtp-password: true

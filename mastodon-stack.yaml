@@ -1,0 +1,351 @@
+namespace: mastodon
+
+example-postgres:
+  defines: runnable
+  inherits: postgresql/db
+  metadata:
+    name: "Mastodon example Postgres"
+    description: "Example Postgres backing service for the reusable Mastodon component, composed from the catalog postgresql/db package."
+    tags: "mastodon, postgres, example"
+  variables:
+    db_name:
+      type: string
+      value: "mastodon_example"
+      env: POSTGRES_DB
+      description: "Database name for the Mastodon component example."
+    db_user:
+      type: string
+      value: "mastodon"
+      env: POSTGRES_USER
+      description: "Database user for the Mastodon component example."
+    db_pass:
+      type: string
+      value: <- secret("mastodon-example-postgres-password") random-uuid default
+      env: POSTGRES_PASSWORD
+      description: "Sensitive Postgres password for the component example. Set secret mastodon-example-postgres-password when inheriting; the generated fallback is for ephemeral local proof only."
+    version:
+      type: string
+      value: "17"
+      description: "Postgres image tag supplied to the catalog postgresql/db package."
+  permitted-secrets:
+    mastodon-example-postgres-password: true
+
+example-redis:
+  defines: runnable
+  inherits: redis/redis
+  metadata:
+    name: "Mastodon example Redis"
+    description: "Example Redis backing service for the reusable Mastodon component, composed from the catalog redis/redis package."
+    tags: "mastodon, redis, example"
+
+example-app:
+  defines: runnable
+  inherits: mastodon/base
+  metadata:
+    name: "Mastodon component example"
+    description: "Concrete example that inherits the Mastodon base component and wires catalog Postgres and Redis services."
+    tags: "mastodon, component, example"
+  connections:
+    postgres:
+      target: mastodon/example-postgres
+      service: postgres
+      description: "Connection to the example Postgres service."
+    redis:
+      target: mastodon/example-redis
+      service: redis-svc
+      description: "Connection to the example Redis service."
+  depends:
+    wait-for:
+      runnables:
+        - mastodon/example-postgres
+        - mastodon/example-redis
+      timeout: 600
+  variables:
+    db-host:
+      type: string
+      value: <- connection-hostname("postgres")
+      env: DB_HOST
+      description: "Postgres hostname resolved from the example postgres connection."
+    db-port:
+      type: int
+      value: <- connection-port("postgres")
+      env: DB_PORT
+      description: "Postgres port resolved from the example postgres connection."
+    redis-host:
+      type: string
+      value: <- connection-hostname("redis")
+      env: REDIS_HOST
+      description: "Redis hostname resolved from the example redis connection."
+    redis-port:
+      type: int
+      value: <- connection-port("redis")
+      env: REDIS_PORT
+      description: "Redis port resolved from the example redis connection."
+    local-domain:
+      type: string
+      value: "localhost:13001"
+      env: LOCAL_DOMAIN
+      description: "Local-only domain for the component example."
+    web-domain:
+      type: string
+      value: "localhost:13001"
+      env: WEB_DOMAIN
+      description: "Local-only web domain for the component example."
+    publish-web:
+      type: bool
+      value: true
+      description: "Publish the example web service for local HTTP verification."
+    web-host-port:
+      type: int
+      value: 13001
+      description: "Host port for the component example web service."
+    db-name:
+      type: string
+      value: "mastodon_example"
+      env: DB_NAME
+      description: "Database name matching the example Postgres service."
+    db-user:
+      type: string
+      value: "mastodon"
+      env: DB_USER
+      description: "Database user matching the example Postgres service."
+    db-password:
+      type: string
+      value: <- connection-target("postgres") entity get-member("db_pass")
+      env: DB_PASS
+      description: "Sensitive Postgres password read from the connected example Postgres runnable."
+
+example:
+  defines: group
+  metadata:
+    name: "Mastodon component example"
+    description: "Runnable example proving the Mastodon component composes with catalog Postgres and Redis packages."
+    tags: "mastodon, component, example"
+  members:
+    - mastodon/example-postgres
+    - mastodon/example-redis
+    - mastodon/example-app
+
+stack-postgres:
+  defines: runnable
+  inherits: postgresql/db
+  metadata:
+    name: "Mastodon stack Postgres"
+    description: "Production-oriented Postgres backing service for Mastodon, composed from the catalog postgresql/db package."
+    tags: "mastodon, postgres, stack"
+  variables:
+    db_name:
+      type: string
+      value: "mastodon"
+      env: POSTGRES_DB
+      description: "Database name for the Mastodon stack."
+    db_user:
+      type: string
+      value: "mastodon"
+      env: POSTGRES_USER
+      description: "Database user for the Mastodon stack."
+    db_pass:
+      type: string
+      value: <- secret("mastodon-postgres-password") random-uuid default
+      env: POSTGRES_PASSWORD
+      description: "Sensitive Postgres password. Set secret mastodon-postgres-password when inheriting or running persistently; the generated fallback is for ephemeral local proof only."
+    version:
+      type: string
+      value: "17"
+      description: "Postgres image tag supplied to the catalog postgresql/db package."
+  permitted-secrets:
+    mastodon-postgres-password: true
+
+stack-redis:
+  defines: runnable
+  inherits: redis/redis
+  metadata:
+    name: "Mastodon stack Redis"
+    description: "Redis backing service for Mastodon cache, job queue, and streaming coordination, composed from the catalog redis/redis package."
+    tags: "mastodon, redis, stack"
+
+stack-app:
+  defines: runnable
+  inherits: mastodon/base
+  metadata:
+    name: "Mastodon production stack application"
+    description: "Production-oriented Mastodon application runnable wired to catalog Postgres and Redis. It does not publish host ports; inherit this for ingress/TLS integration."
+    tags: "mastodon, fediverse, stack"
+  connections:
+    postgres:
+      target: mastodon/stack-postgres
+      service: postgres
+      description: "Connection to the stack Postgres service."
+    redis:
+      target: mastodon/stack-redis
+      service: redis-svc
+      description: "Connection to the stack Redis service."
+  depends:
+    wait-for:
+      runnables:
+        - mastodon/stack-postgres
+        - mastodon/stack-redis
+      timeout: 600
+  variables:
+    db-host:
+      type: string
+      value: <- connection-hostname("postgres")
+      env: DB_HOST
+      description: "Postgres hostname resolved from the stack postgres connection."
+    db-port:
+      type: int
+      value: <- connection-port("postgres")
+      env: DB_PORT
+      description: "Postgres port resolved from the stack postgres connection."
+    redis-host:
+      type: string
+      value: <- connection-hostname("redis")
+      env: REDIS_HOST
+      description: "Redis hostname resolved from the stack redis connection."
+    redis-port:
+      type: int
+      value: <- connection-port("redis")
+      env: REDIS_PORT
+      description: "Redis port resolved from the stack redis connection."
+    db-password:
+      type: string
+      value: <- connection-target("postgres") entity get-member("db_pass")
+      env: DB_PASS
+      description: "Sensitive Postgres password read from the connected stack Postgres runnable."
+
+stack:
+  defines: group
+  metadata:
+    name: "Mastodon stack"
+    description: "Production-oriented self-hosted Mastodon stack with catalog Postgres and Redis dependencies. No service is published directly; use an ingress/TLS layer when inheriting for production."
+    tags: "mastodon, fediverse, self-hosted, stack"
+  members:
+    - mastodon/stack-postgres
+    - mastodon/stack-redis
+    - mastodon/stack-app
+
+stack-local-postgres:
+  defines: runnable
+  inherits: postgresql/db
+  metadata:
+    name: "Mastodon local stack Postgres"
+    description: "Local verification Postgres backing service for Mastodon, composed from the catalog postgresql/db package."
+    tags: "mastodon, postgres, local"
+  variables:
+    db_name:
+      type: string
+      value: "mastodon_local"
+      env: POSTGRES_DB
+      description: "Database name for the local Mastodon stack flavor."
+    db_user:
+      type: string
+      value: "mastodon"
+      env: POSTGRES_USER
+      description: "Database user for the local Mastodon stack flavor."
+    db_pass:
+      type: string
+      value: <- secret("mastodon-local-postgres-password") random-uuid default
+      env: POSTGRES_PASSWORD
+      description: "Sensitive Postgres password for local verification. Set secret mastodon-local-postgres-password when inheriting; the generated fallback is for ephemeral local proof only."
+    version:
+      type: string
+      value: "17"
+      description: "Postgres image tag supplied to the catalog postgresql/db package."
+  permitted-secrets:
+    mastodon-local-postgres-password: true
+
+stack-local-redis:
+  defines: runnable
+  inherits: redis/redis
+  metadata:
+    name: "Mastodon local stack Redis"
+    description: "Local verification Redis backing service for Mastodon, composed from the catalog redis/redis package."
+    tags: "mastodon, redis, local"
+
+stack-local-app:
+  defines: runnable
+  inherits: mastodon/base
+  metadata:
+    name: "Mastodon local stack application"
+    description: "Local verification flavor of the Mastodon stack with a published non-privileged HTTP port."
+    tags: "mastodon, fediverse, local"
+  connections:
+    postgres:
+      target: mastodon/stack-local-postgres
+      service: postgres
+      description: "Connection to the local stack Postgres service."
+    redis:
+      target: mastodon/stack-local-redis
+      service: redis-svc
+      description: "Connection to the local stack Redis service."
+  depends:
+    wait-for:
+      runnables:
+        - mastodon/stack-local-postgres
+        - mastodon/stack-local-redis
+      timeout: 600
+  variables:
+    db-host:
+      type: string
+      value: <- connection-hostname("postgres")
+      env: DB_HOST
+      description: "Postgres hostname resolved from the local postgres connection."
+    db-port:
+      type: int
+      value: <- connection-port("postgres")
+      env: DB_PORT
+      description: "Postgres port resolved from the local postgres connection."
+    redis-host:
+      type: string
+      value: <- connection-hostname("redis")
+      env: REDIS_HOST
+      description: "Redis hostname resolved from the local redis connection."
+    redis-port:
+      type: int
+      value: <- connection-port("redis")
+      env: REDIS_PORT
+      description: "Redis port resolved from the local redis connection."
+    local-domain:
+      type: string
+      value: "localhost:13000"
+      env: LOCAL_DOMAIN
+      description: "Local-only domain used for HTTP verification."
+    web-domain:
+      type: string
+      value: "localhost:13000"
+      env: WEB_DOMAIN
+      description: "Local-only web domain used for HTTP verification."
+    publish-web:
+      type: bool
+      value: true
+      description: "Publish the local web service for external HTTP verification."
+    web-host-port:
+      type: int
+      value: 13000
+      description: "Host port for the local Mastodon web service."
+    db-name:
+      type: string
+      value: "mastodon_local"
+      env: DB_NAME
+      description: "Database name matching the local Postgres service."
+    db-user:
+      type: string
+      value: "mastodon"
+      env: DB_USER
+      description: "Database user matching the local Postgres service."
+    db-password:
+      type: string
+      value: <- connection-target("postgres") entity get-member("db_pass")
+      env: DB_PASS
+      description: "Sensitive Postgres password read from the connected local Postgres runnable."
+
+stack-local:
+  defines: group
+  metadata:
+    name: "Mastodon local stack"
+    description: "Local verification flavor of the Mastodon stack. It composes catalog Postgres and Redis and publishes the web service on localhost port 13000."
+    tags: "mastodon, fediverse, self-hosted, local"
+  members:
+    - mastodon/stack-local-postgres
+    - mastodon/stack-local-redis
+    - mastodon/stack-local-app
