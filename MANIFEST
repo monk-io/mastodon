@@ -1,0 +1,4 @@
+REPO monk-mastodon
+LOAD mastodon-base.yaml
+LOAD mastodon-stack.yaml
+ENTRY mastodon/stack-local
